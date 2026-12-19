@@ -24,9 +24,12 @@
 
   <ItemGroup>
     <!--
-      The install-lock name. It is shared with the updater, which cannot reference THIS assembly (any
-      dependency the updater loads is a dll it then has to fight to replace), so the one definition of
-      the lock lives in a library with no package references that both of them can use.
+      Two things, and both are agreements the launcher and the updater have to reach without being able
+      to reference each other: the install-lock name, and the shipped package layout - which this
+      assembly needs so that "what a release ships" and "what the patch feed must never ship" (see
+      ContentFilter.LauncherOwnedPatterns) are the same list read from one place. Neither can live in
+      THIS assembly, because the updater cannot reference it: any dependency the updater loads is a dll
+      it then has to fight to replace. So both live in a library with no package references.
     -->
     <ProjectReference Include="../Renegades.Update/Renegades.Update.csproj" />
   </ItemGroup>

@@ -117,7 +117,7 @@ order.
 ## 4. Where staged files go: `update\` is already reserved
 
 Stage inside the install root, in a folder named **`update`**. `ContentFilter` already lists
-`update/**` in `DefaultProtectedPatterns` ([ContentFilter.cs:41](../src/Renegades.Patching/ContentFilter.cs)),
+`update/**` in `DefaultProtectedPatterns` ([ContentFilter.cs](../src/Renegades.Patching/ContentFilter.cs)),
 which means `patchtool scan` will never pick it up as content and the client will never write or
 delete anything there. The name is already claimed by the design; use it rather than inventing a
 second convention.
@@ -368,16 +368,22 @@ should ever deliver the other's, for two reasons that are both quiet failures:
   prevent: the player takes the newer release, the next patch puts the older exe back, and the same
   update is offered forever.
 
-The update side already enforces its half — the allow list in `PackageLayout` refuses any package
-that names a game file. The patch side does not: `ContentFilter.DefaultProtectedPatterns` names
-player settings and `update/**`, but not the launcher's own files, so a `patchtool scan` run in a
-folder that happens to have the launcher installed would publish the launcher as game content.
-Adding those names is a few lines here, and it is deliberately not done in this commit, because the
-change is retroactive in its effect: `ManifestIo.Validate` refuses a manifest naming a protected path
-outright, so if any published manifest already names launcher files — a scan run against a folder
-that had the launcher in it — every client would start rejecting that manifest the moment the pattern
-list changed. It is a decision to make with `../RenegadesPatcher`'s history in hand, not a change to
-slip in beside a packaging script.
+The update side enforces its half — the allow list in `PackageLayout` refuses any package that names
+a game file. The patch side enforces the other half: `ContentFilter` appends `LauncherOwnedPatterns()`
+to `DefaultProtectedPatterns` ([ContentFilter.cs:56](../src/Renegades.Patching/ContentFilter.cs#L56)),
+and that list is written from `PackageLayout` instead of spelled out a second time, so "what a release
+ships" and "what the content feed must never ship" are the same list and cannot drift. A
+`patchtool scan` run in a folder that happens to have the launcher installed now skips those files,
+`ManifestIo.Validate` refuses a manifest that names one, and the planner and the applier will neither
+fetch nor delete one.
+
+That refusal is retroactive in its effect, which is the only reason it was worth pausing on: if some
+manifest published in the past named a launcher file, every client running a launcher built from this
+code would start rejecting that manifest. Checked first — the live manifest at
+`patches.swgrenegades.com/manifest.json` names exactly one file, `rg_patch_0026.tre`, and no launcher
+file has ever been published — so nothing any player already has becomes invalid. Note that the rule
+reaches the patch tool only when that tool is rebuilt from this code: the list lives in this library,
+and an older `patchtool` still carries the older one.
 
 **Distribute the whole layout, or nobody self-updates.** If the launcher ever reaches a player
 through a route other than the release zip — a CDN copy, a forum attachment, a mirror — that copy has
@@ -549,7 +555,9 @@ no-relaunch path is exercised. Also one killed-mid-swap, and the next run's reco
 7. **The first release.** The bootstrap question in §10 answered itself — nobody has the launcher yet,
    so the release zip is the first copy anyone gets and it already holds the updater. What is left is
    the human step: commit the version, tag it, publish `v1.0.0`, upload the two files from `dist\`.
-   Plus one decision §10 now records: whether to stop the patch feed from ever carrying launcher files.
+   §10's other half is settled too: the content feed is now blocked from ever carrying launcher files,
+   with tests pinning the two lists together. Nothing about the launcher's own update check reads that
+   list, so blocking it cannot interfere with an update.
 
 Steps 1–3 are worth doing even if the GitHub check later becomes the signed-manifest check: the
 swap is the hard part and it is identical either way.

@@ -9,8 +9,10 @@
     src/Renegades.Update is the self-update logic that is not the patch format: version comparison,
     the install-lock name, and what an update package may contain. It has no package references at
     all, because the updater that will use it must not load a dll from the folder it is swapping.
-    Renegades.Patching references it for one thing - the install-lock name, which the launcher and
-    the updater have to agree on without being able to reference each other.
+    Renegades.Patching references it for the agreements the launcher and the updater have to reach
+    without being able to reference each other: the install-lock name, and the package layout, which
+    now decides two things at once - what a release may contain, and therefore what the content feed
+    must never contain.
 
     src/Renegades.SelfUpdater is the program that replaces the other programs. It is a console exe,
     not a library, and it does NOT share the solution's bin folder: the launcher's build moves every

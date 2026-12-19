@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Xunit;
 using Renegades.Patching;
+using Renegades.Update;
 
 namespace Renegades.Patching.Tests
 {
@@ -20,9 +22,89 @@ namespace Renegades.Patching.Tests
         [InlineData("renegades.tre", false)]
         [InlineData("string/en/live_motd.stf", false)]
         [InlineData("SWGEmu.exe", false)]
+        // The launcher's own files. A patch that names any of these is refused outright, which is the
+        // point: the release feed and the content feed must not both own the same file.
+        [InlineData("RenegadesLauncher.exe", true)]
+        [InlineData("RenegadesLauncher.exe.config", true)]
+        [InlineData("RenegadesSelfUpdater.exe", true)]
+        [InlineData("RenegadesSelfUpdater.exe.config", true)]
+        [InlineData("Renegades.Update.dll", true)]
+        [InlineData("RGDLLS/Renegades.Patching.dll", true)]
+        [InlineData("RGDLLS/System.Text.Json.dll", true)]
         public void Player_and_launcher_files_are_protected(string path, bool protectedExpected)
         {
             Assert.Equal(protectedExpected, ContentFilter.CreateDefault().IsProtected(path));
+        }
+
+        /// <summary>
+        /// The protection is written in terms of the release layout rather than as a second list of file
+        /// names, so this test is what keeps the two from drifting: change what a release ships and this
+        /// says so, instead of a launcher file quietly becoming publishable content again.
+        /// </summary>
+        [Fact]
+        public void Every_file_a_release_ships_is_protected_from_the_content_feed()
+        {
+            ContentFilter f = ContentFilter.CreateDefault();
+            Assert.True(f.IsProtected(PackageLayout.LauncherExe));
+            Assert.True(f.IsProtected(PackageLayout.LauncherConfig));
+            Assert.True(f.IsProtected(PackageLayout.UpdaterExe));
+            Assert.True(f.IsProtected(PackageLayout.UpdaterConfig));
+            Assert.True(f.IsProtected(PackageLayout.DependencyFolder + "/anything.dll"));
+
+            Assert.NotEmpty(PackageLayout.UpdaterRootDlls);
+            foreach (string rootDll in PackageLayout.UpdaterRootDlls)
+                Assert.True(f.IsProtected(rootDll), rootDll + " ships at the root, so the feed must not own it");
+
+            // Game content stays patchable. Without this, the rule above could be satisfied by a list
+            // that protects everything, which would stop the patch feed working at all.
+            Assert.False(f.IsProtected("renegades.tre"));
+            Assert.False(f.IsProtected("SWGEmu.exe"));
+        }
+
+        /// <summary>
+        /// What the protection is FOR. A manifest naming one of our own executables is not skipped on the
+        /// way past - it is refused, so the bad feed never reaches a player's machine at all. The plan
+        /// layer keeps its own net (see Blocked), but the door is here.
+        /// </summary>
+        [Fact]
+        public void A_manifest_naming_a_launcher_file_is_refused_not_skipped()
+        {
+            var m = new GameManifest
+            {
+                Build = 1,
+                RequiredClientVersion = "20050408-18:00",
+                Login = new LoginEndpoint { Host = "play.renegades.example", Port = 44453 },
+                Files = new List<ManifestFile>
+                {
+                    new ManifestFile
+                    {
+                        Path = PackageLayout.LauncherExe,
+                        Sha256 = new string('a', 64),
+                        Size = 243_200,
+                        Url = "https://cdn.example/blobs/aa/" + new string('a', 64) + ".exe",
+                    },
+                },
+            };
+
+            ManifestValidationResult v = ManifestIo.Validate(m, ContentFilter.CreateDefault());
+            Assert.False(v.IsValid);
+            Assert.Contains(v.Errors, e => e.Contains("must not be published at all"));
+        }
+
+        /// <summary>
+        /// The scan side of the same rule: a publish source tree that happens to contain the launcher (it
+        /// sits in the same folder during development) is not offered up as content. IsIgnored and
+        /// IsProtected consult one list, which is what keeps "we don't publish it" and "we don't touch it"
+        /// from drifting apart.
+        /// </summary>
+        [Fact]
+        public void The_launcher_files_are_skipped_when_scanning_a_publish_source()
+        {
+            ContentFilter f = ContentFilter.CreateDefault();
+            Assert.True(f.IsIgnored(PackageLayout.LauncherExe));
+            Assert.True(f.IsIgnored(PackageLayout.UpdaterExe));
+            Assert.True(f.IsIgnored(PackageLayout.DependencyFolder + "/Renegades.Update.dll"));
+            Assert.False(f.IsIgnored("renegades.tre"));
         }
 
         [Fact]

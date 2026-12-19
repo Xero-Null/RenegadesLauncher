@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using Renegades.Update;
 
 namespace Renegades.Patching
 {
@@ -27,21 +28,64 @@ namespace Renegades.Patching
         /// Never publish these, and never touch them on a client. The old launcher wrote
         /// user.cfg-adjacent files and rewrote swgemu_live.cfg wholesale, which is how player
         /// settings and hand-installed trees kept disappearing.
+        ///
+        /// The list ends with the launcher's own files (<see cref="LauncherOwnedPatterns"/>): the game
+        /// feed and the launcher release are not two ways to deliver the same file.
         /// </summary>
-        public static string[] DefaultProtectedPatterns =
+        public static string[] DefaultProtectedPatterns = ComposeDefaultPatterns();
+
+        /// <summary>
+        /// The launcher's own files, named from the layout in Renegades.Update rather than written out a
+        /// second time here, so that "what a release ships" and "what the patch feed must never ship"
+        /// cannot drift apart.
+        ///
+        /// They belong on this list for two reasons, and both fail quietly:
+        ///
+        ///   - A feed that carries <c>RenegadesLauncher.exe</c> can undo an update. The updater installs the
+        ///     newer launcher, the next patch puts the older one back, and the player is offered the same
+        ///     launcher update on every start, with no error reported anywhere.
+        ///   - A feed that once carried <c>RenegadesSelfUpdater.exe</c> and later stopped naming it would
+        ///     delete the updater from every install, because that is how withdrawn content is taken back
+        ///     out. A folder with no updater cannot update itself, and has no way to say it lost one.
+        ///
+        /// The update side already has the mirror-image rule: <see cref="PackageLayout"/> is an allow list,
+        /// so a package that names a game file is refused. This is the half that stops the game feed
+        /// reaching the other way. Note that nothing in the updater consults this list - it swaps files
+        /// using the allow list, so protecting launcher files here cannot interfere with an update.
+        /// </summary>
+        public static string[] LauncherOwnedPatterns()
         {
-            "user.cfg",
-            "options.cfg",
-            "swgemu.cfg",
-            "SWGEmuLauncher.cfg",
-            "launcher-state.json",
-            "profiles/**",
-            "characterlist_*.txt",
-            "**/*.log",
-            "update/**",
-            "keys/**",
-            ".patchignore"
-        };
+            var patterns = new List<string>
+            {
+                PackageLayout.LauncherExe,
+                PackageLayout.LauncherConfig,
+                PackageLayout.UpdaterExe,
+                PackageLayout.UpdaterConfig,
+                PackageLayout.DependencyFolder + "/**",
+            };
+            foreach (string rootDll in PackageLayout.UpdaterRootDlls) patterns.Add(rootDll);
+            return patterns.ToArray();
+        }
+
+        private static string[] ComposeDefaultPatterns()
+        {
+            var patterns = new List<string>
+            {
+                "user.cfg",
+                "options.cfg",
+                "swgemu.cfg",
+                "SWGEmuLauncher.cfg",
+                "launcher-state.json",
+                "profiles/**",
+                "characterlist_*.txt",
+                "**/*.log",
+                "update/**",
+                "keys/**",
+                ".patchignore",
+            };
+            patterns.AddRange(LauncherOwnedPatterns());
+            return patterns.ToArray();
+        }
 
         public static ContentFilter CreateDefault()
         {

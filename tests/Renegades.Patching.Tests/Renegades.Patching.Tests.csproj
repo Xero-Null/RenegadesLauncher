@@ -19,6 +19,12 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/Renegades.Patching/Renegades.Patching.csproj" />
+    <!--
+      Named directly rather than relied on through Renegades.Patching, because some tests here assert
+      that the protected list and the shipped release layout agree. That is a statement about two
+      assemblies, so this project has to see both.
+    -->
+    <ProjectReference Include="../../src/Renegades.Update/Renegades.Update.csproj" />
   </ItemGroup>
 
 </Project>
