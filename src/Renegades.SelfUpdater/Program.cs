@@ -81,11 +81,28 @@ namespace Renegades.SelfUpdater
             if (opt.CheckRemote)
                 return RunLockedFree(() => CheckRemoteAsync(install, opt));
 
-            if (opt.Fetch || opt.Update)
+            // A double-click arrives with no arguments at all, and there it means the full update:
+            // check, download, install, relaunch - the same thing --update asks for, which stays
+            // accepted. Any argument at all means the run is being steered by hand, and every
+            // switch keeps the meaning it has always had.
+            bool playerDefault = args.Length == 0;
+            bool updateMode = opt.Update || playerDefault;
+
+            if (opt.Fetch || updateMode)
             {
                 int fetched = RunLockedFree(() => FetchAndStageAsync(install, opt));
                 if (fetched != ExitOk) return fetched;
-                if (!opt.Update) return ExitOk;
+                if (!updateMode) return ExitOk;    // --fetch on its own: staged, done
+
+                // The double-clicked updater on an install that is already current, with nothing
+                // staged from an earlier attempt, has nothing to install. Say so and end cleanly
+                // instead of letting the install phase call it an error. An explicit --update
+                // keeps its old behaviour here.
+                if (playerDefault && !Directory.Exists(staged))
+                {
+                    Console.WriteLine("nothing to do - nothing was changed.");
+                    return ExitOk;
+                }
             }
 
             // -------------------------------------------------------------------------------------- locked
@@ -585,8 +602,9 @@ namespace Renegades.SelfUpdater
         private static void PrintUsage()
         {
             Console.WriteLine();
-            Console.WriteLine("usage: " + PackageLayout.UpdaterExe
-                              + " [--install <folder>] [--staged <folder>] [--check-only] [--force] [--no-relaunch] [--finish]");
+            Console.WriteLine("usage: " + PackageLayout.UpdaterExe + "   no arguments at all: the full update,");
+            Console.WriteLine("       the same as --update. This is what a double-click runs.");
+            Console.WriteLine("       " + PackageLayout.UpdaterExe + " [--install <folder>] [--staged <folder>] [--check-only] [--force] [--no-relaunch] [--finish]");
             Console.WriteLine("       " + PackageLayout.UpdaterExe + " --check-remote | --fetch | --update [--asset <name>] [--base-url <loopback url>]");
             Console.WriteLine();
             Console.WriteLine("  --install      the game folder to update. Default: the folder this program is in.");
@@ -599,7 +617,7 @@ namespace Renegades.SelfUpdater
             Console.WriteLine("  --check-remote ask GitHub for the newest release and say whether it is newer.");
             Console.WriteLine("                 exit 0 up to date, 3 an update is available, 1 could not tell.");
             Console.WriteLine("  --fetch        download the newest release and stage it, without installing.");
-            Console.WriteLine("  --update       fetch, then install. This is the one command a player wants.");
+            Console.WriteLine("  --update       fetch, then install. The same as running with no arguments.");
             Console.WriteLine("  --asset        fetch an asset name other than the release's own zip.");
             Console.WriteLine("  --base-url     point the release check at a test server. Loopback only.");
         }
