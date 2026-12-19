@@ -6,6 +6,8 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
+using Renegades.Update;
+
 namespace Renegades.Patching
 {
     /// <summary>Progress, in the shape a UI wants it: what is happening, and how much of it is done.</summary>

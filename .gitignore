@@ -3,6 +3,11 @@ bin/
 obj/
 .vs/
 
+# What release.ps1 produces. A release lives on GitHub, not in the repository: a zip of the build in
+# git history would be a second copy of every shipped dll forever, and one nobody can tell apart from
+# the real release.
+dist/
+
 # The public signing key IS committed, under src/Renegades.Launcher/keys/, because the launcher
 # embeds it: if it were read from a file in the game folder, anyone who can write that folder could
 # swap the key and the manifest together. The PRIVATE half belongs to the other program, in

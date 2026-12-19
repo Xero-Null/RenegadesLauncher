@@ -1,9 +1,4 @@
-using System;
-using System.Diagnostics;
-using System.IO;
-using System.Security.Cryptography;
-using System.Text;
-using System.Threading;
+using Renegades.Update;
 
 namespace Renegades.Patching
 {
@@ -24,69 +19,44 @@ namespace Renegades.Patching
     /// </summary>
     public static class InstallGuard
     {
-        /// <summary>Process names that mean a Renegades client is playing right now.</summary>
-        public static readonly string[] GameProcessNames = { "SWGEmu", "SwgClient_r", "SWGEmu_Renegades" };
+        /// <summary>
+        /// The list lives in Renegades.Update.GameProcess, for the same reason the mutex name does: the
+        /// updater has to give the same answer about whether a client is in-game, and it cannot reference
+        /// this assembly. Kept here as a pass-through so existing callers are unchanged.
+        /// </summary>
+        public static string[] GameProcessNames => GameProcess.Names;
 
-        private static Mutex? _mutex;
-
-        public static string MutexNameFor(string gameRoot)
-        {
-            string full;
-            try { full = Path.GetFullPath(gameRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar); }
-            catch (Exception) { full = gameRoot; }
-
-            // Case-insensitive on Windows, and an install path can exceed the length limits of some
-            // mutex namespaces, so the key is a hash of the normalized path rather than the path.
-            using (SHA256 sha = SHA256.Create())
-                return "Local\\RenegadesLauncher." + Hashing.ToHex(sha.ComputeHash(Encoding.UTF8.GetBytes(
-                    full.ToUpperInvariant()))).Substring(0, 16);
-        }
+        // The handle is deliberately kept for the process lifetime and never disposed: disposing it
+        // would release the lock while this process is still patching.
+        private static InstallLockHandle? _handle;
 
         /// <summary>
-        /// Takes the single-instance lock for this install. Returns false if another launcher already
-        /// holds it. The Mutex is deliberately kept alive for the process lifetime and never disposed:
-        /// disposing it would release the lock while this process is still patching.
+        /// The name comes from Renegades.Update.InstallLock, not from here. The updater takes the same
+        /// lock to keep a swap from happening underneath a patch apply, and it cannot reference this
+        /// assembly (a dependency it loads is a dll it then cannot replace), so the derivation lives in
+        /// the one library both of them can reference.
+        /// </summary>
+        public static string MutexNameFor(string gameRoot) => InstallLock.NameFor(gameRoot);
+
+        /// <summary>
+        /// Takes the single-instance lock for this install. Returns false if another launcher - or the
+        /// updater - already holds it.
         /// </summary>
         public static bool TryTakeInstanceLock(string gameRoot)
         {
-            if (_mutex != null) return true;
+            if (_handle != null) return true;
 
-            bool createdNew;
-            try
-            {
-                _mutex = new Mutex(true, MutexNameFor(gameRoot), out createdNew);
-                if (!createdNew)
-                {
-                    _mutex.Dispose();
-                    _mutex = null;
-                    return false;
-                }
-                return true;
-            }
-            catch (Exception ex)
-            {
-                // A mutex we cannot create (restricted token, unusual session) must not become a
-                // reason the launcher cannot run at all. Say so, and continue without the lock.
-                _mutex = null;
-                LastError = "could not take the single-instance lock (" + ex.Message + ")";
-                return true;
-            }
+            _handle = InstallLockHandle.TryAcquire(gameRoot, out string? error);
+            if (_handle == null) return false;
+
+            LastError = error;
+            return true;
         }
 
         public static string? LastError { get; private set; }
 
         /// <summary>Name of the game process that is running, or null if none of them are.</summary>
-        public static string? RunningGameProcess()
-        {
-            foreach (string name in GameProcessNames)
-            {
-                Process[] found = Process.GetProcessesByName(name);
-                bool any = found.Length > 0;
-                foreach (Process p in found) p.Dispose();
-                if (any) return name;
-            }
-            return null;
-        }
+        public static string? RunningGameProcess() => GameProcess.Running();
 
         /// <summary>
         /// True when the launcher can write where it has to write. A fresh install under Program Files
@@ -95,27 +65,6 @@ namespace Renegades.Patching
         /// every patch needs an admin, which is how the old launcher ended up shelling out as one.
         /// </summary>
         public static bool IsWritable(string gameRoot, out string? error)
-        {
-            error = null;
-            string probe = Path.Combine(gameRoot, ".renegades-write-test");
-            try
-            {
-                File.WriteAllText(probe, "x");
-                File.Delete(probe);
-                return true;
-            }
-            catch (UnauthorizedAccessException)
-            {
-                error = "this folder is not writable by your user account: " + gameRoot
-                        + ". Move the game somewhere you own (for example C:\\Games\\SWGEmuRenegades)"
-                        + " rather than running the launcher as administrator.";
-                return false;
-            }
-            catch (Exception ex)
-            {
-                error = "could not write to " + gameRoot + ": " + ex.Message;
-                return false;
-            }
-        }
+            => InstallAccess.IsWritable(gameRoot, out error);
     }
 }

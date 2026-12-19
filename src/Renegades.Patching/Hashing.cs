@@ -1,55 +1,26 @@
-using System;
 using System.IO;
-using System.Security.Cryptography;
-using System.Text;
+
+using Renegades.Update;
 
 namespace Renegades.Patching
 {
+    /// <summary>
+    /// The hash names the manifest code uses. The work is done by <see cref="Renegades.Update.Hashing"/>,
+    /// which is the one definition: the updater hashes downloaded files too and cannot reference this
+    /// assembly. What stays here is the patch engine's stricter spelling - the digest length the manifest
+    /// declares, and lower case only.
+    /// </summary>
     public static class Hashing
     {
-        private const int BufferSize = 128 * 1024;
+        public static string ToHex(byte[] bytes) => Update.Hashing.ToHex(bytes);
 
-        public static string ToHex(byte[] bytes)
-        {
-            var sb = new StringBuilder(bytes.Length * 2);
-            foreach (byte b in bytes) sb.Append(b.ToString("x2"));
-            return sb.ToString();
-        }
+        public static string Sha256Stream(Stream input) => Update.Hashing.Sha256Stream(input);
 
-        public static string Sha256Stream(Stream input)
-        {
-            using (var sha = SHA256.Create())
-            {
-                byte[] hash = sha.ComputeHash(input);
-                return ToHex(hash);
-            }
-        }
+        public static string Sha256File(string fullPath) => Update.Hashing.Sha256File(fullPath);
 
-        public static string Sha256File(string fullPath)
-        {
-            // Sequential read with FileOptions.SequentialScan; a 162 MB .tre should hash in well
-            // under a second, and we never load one whole into memory.
-            using (var fs = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, FileOptions.SequentialScan))
-            {
-                return Sha256Stream(fs);
-            }
-        }
-
-        public static string Sha256Bytes(byte[] data)
-        {
-            using (var sha = SHA256.Create())
-                return ToHex(sha.ComputeHash(data));
-        }
+        public static string Sha256Bytes(byte[] data) => Update.Hashing.Sha256Bytes(data);
 
         public static bool IsSha256Hex(string? value)
-        {
-            if (value == null || value.Length != ManifestConstants.Sha256HexLength) return false;
-            foreach (char c in value)
-            {
-                bool ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
-                if (!ok) return false;
-            }
-            return true;
-        }
+            => Update.Hashing.IsLowercaseHexOfLength(value, ManifestConstants.Sha256HexLength);
     }
 }

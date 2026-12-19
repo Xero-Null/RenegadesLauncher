@@ -22,14 +22,19 @@
     <PackageReference Include="System.Text.Json" Version="8.0.5" />
   </ItemGroup>
 
-  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
+  <ItemGroup>
     <!--
-      HttpClient lives in its own assembly on .NET Framework, and it is NOT referenced implicitly by
-      an SDK-style library. netstandard2.0 has it in the surface; net48 needs the line. Without it the
-      net48 target - the one that ships to players - does not compile, while the netstandard2.0 target
-      the tests use does, which is the worst possible way to find that out.
+      The install-lock name. It is shared with the updater, which cannot reference THIS assembly (any
+      dependency the updater loads is a dll it then has to fight to replace), so the one definition of
+      the lock lives in a library with no package references that both of them can use.
     -->
-    <Reference Include="System.Net.Http" />
+    <ProjectReference Include="../Renegades.Update/Renegades.Update.csproj" />
   </ItemGroup>
+
+  <!--
+    No System.Net.Http reference here any more. The HTTP transport moved to Renegades.Update (see
+    the note there and in Transport.cs) so that the updater can share it, and nothing left in this
+    assembly opens a socket - LoginCfg's System.Net use is IPAddress, which is in System.dll.
+  -->
 
 </Project>

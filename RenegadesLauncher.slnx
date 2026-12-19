@@ -5,12 +5,34 @@
     RenegadesPatcher.slnx). The patch FORMAT lives in src/Renegades.Patching below, and the patcher
     tool builds against that same library, so there is one definition of a manifest - not two that
     can drift apart. Keep the two folders as siblings when copying either to another machine.
+
+    src/Renegades.Update is the self-update logic that is not the patch format: version comparison,
+    the install-lock name, and what an update package may contain. It has no package references at
+    all, because the updater that will use it must not load a dll from the folder it is swapping.
+    Renegades.Patching references it for one thing - the install-lock name, which the launcher and
+    the updater have to agree on without being able to reference each other.
+
+    src/Renegades.SelfUpdater is the program that replaces the other programs. It is a console exe,
+    not a library, and it does NOT share the solution's bin folder: the launcher's build moves every
+    dll in there into RGDLLS\, and the updater's own copy of Renegades.Update.dll must stay out of
+    that folder, because RGDLLS is exactly what the updater swaps.
+
+    tools/Renegades.ReleaseTool makes the zip a release is made of. It is here, in this solution,
+    because it references Renegades.Update and runs the updater's own package check on the archive it
+    just wrote - so "the build produced something the updater would refuse" is caught on the build
+    machine. It is never part of a package, and nothing in a player's folder runs it.
   -->
   <Folder Name="/src/">
+    <Project Path="src/Renegades.Update/Renegades.Update.csproj" />
     <Project Path="src/Renegades.Patching/Renegades.Patching.csproj" />
     <Project Path="src/Renegades.Launcher/Renegades.Launcher.csproj" />
+    <Project Path="src/Renegades.SelfUpdater/Renegades.SelfUpdater.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Renegades.Patching.Tests/Renegades.Patching.Tests.csproj" />
+    <Project Path="tests/Renegades.Update.Tests/Renegades.Update.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/Renegades.ReleaseTool/Renegades.ReleaseTool.csproj" />
   </Folder>
 </Solution>

@@ -3,6 +3,8 @@ using System.IO;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+
+using Renegades.Update;      // DownloadOutcome moved here with the shared download rules
 using Xunit;
 
 namespace Renegades.Patching.Tests

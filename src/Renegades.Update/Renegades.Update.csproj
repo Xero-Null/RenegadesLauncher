@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The deciding logic for self-update, as data. Version comparison, the install-lock name, what a
+    launcher package is allowed to contain, and how a package maps onto an install folder.
+
+    Zero PackageReferences, deliberately, and that is the exact rule - not "no dependencies at all".
+    This library is referenced by Renegades.Patching, by the launcher, and by the updater, and the
+    updater must not load any dll that SITS IN THE INSTALL FOLDER it is swapping, because a loaded dll
+    is a locked dll. A PackageReference is what puts a dll there: System.Text.Json alone would arrive
+    with eight companions beside the updater's exe, each one a file the updater then has to rename out
+    from under itself. A framework <Reference> like System.Net.Http or System.IO.Compression is
+    resolved from the GAC and is NOT copied into the output, so it locks nothing in the game folder.
+    That difference is why the shared HTTP transport and the zip reader live here: they need assemblies,
+    but no assemblies land in the install. Verified, not assumed - see the note in Transport.cs, and
+    `ls src/Renegades.SelfUpdater/bin/Release/net48` after any change here: if a new dll appears in
+    that folder, this paragraph has stopped being true.
+
+    Multi-targeted exactly like Renegades.Patching: net48 is what ships to players (Windows 7 SP1
+    floor), netstandard2.0 lets the net8.0 test project exercise it without a display or a network.
+  -->
+  <PropertyGroup>
+    <TargetFrameworks>netstandard2.0;net48</TargetFrameworks>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <AssemblyName>Renegades.Update</AssemblyName>
+    <RootNamespace>Renegades.Update</RootNamespace>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
+    <!--
+      HttpClient and the zip reader live in their own assemblies on .NET Framework and are NOT
+      referenced implicitly by an SDK-style library. netstandard2.0 has both in its surface; net48
+      needs the lines. Without them the net48 target - the one that ships to players - does not
+      compile, while the netstandard2.0 target the tests use does, which is the worst possible way to
+      find that out. None is copied into the output: all resolve from the GAC, so none becomes a file
+      the updater has to fight to replace.
+
+      Two lines for the zip, not one, because .NET Framework splits it: ZipArchive is in
+      System.IO.Compression, and the ZipFile class that OPENS a zip is in
+      System.IO.Compression.FileSystem. Referencing only the first compiles right up to the line that
+      calls ZipFile.OpenRead.
+    -->
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
+  </ItemGroup>
+
+</Project>

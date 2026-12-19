@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
 
+  <!--
+    This win32 assemblyIdentity version is decorative: the .NET loader does not read it, and the
+    version that matters for self-update is stamped by <Version> in Directory.Build.props (overridden
+    from the release tag by CI) and read back off the exe by InstalledVersion. It is pinned to the same
+    number as the default build so the two do not look like a discrepancy to whoever opens this file.
+  -->
   <assemblyIdentity version="1.0.0.0" name="RenegadesLauncher.app" type="win32" />
 
   <!--

@@ -6,8 +6,55 @@ using System.Net.Http.Headers;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace Renegades.Patching
+namespace Renegades.Update
 {
+    /// <summary>
+    /// The HTTP layer for everything this solution fetches - the patch manifest and its blobs, and the
+    /// self-update package.
+    ///
+    /// It lives in <c>Renegades.Update</c> rather than <c>Renegades.Patching</c> because the updater
+    /// needs it too, and the updater cannot reference the patch engine (any dll the updater loads is a
+    /// dll it then has to fight to replace - see <see cref="PackageLayout.UpdaterRootDlls"/>). The two
+    /// programs must not end up with two copies of the rules that live in here, and the one that makes
+    /// the copy tempting is boring and fatal: the TLS 1.2 line in the static constructor below. A second
+    /// transport that forgot it would work on Windows 10 and fail only on the Windows 7 SP1 floor this
+    /// project targets, which is the single worst possible way for the two downloaders to differ - the
+    /// patch feed keeps working while self-update quietly never does.
+    /// </summary>
+
+    /// <summary>
+    /// The TLS floor every HTTP client in this solution must start from.
+    ///
+    /// This is a method called by each client's constructor rather than a static constructor on
+    /// <see cref="HttpTransport"/>, because a static constructor only runs when that one type is touched.
+    /// The updater's release check uses a redirect-following client of its own; if the fix lived only in
+    /// HttpTransport's static ctor, the updater would never run it and would fail its handshake on the
+    /// Windows 7 SP1 floor this project targets - while the patch feed, which does use HttpTransport, kept
+    /// working perfectly. That is the specific way two copies of this logic hurt someone.
+    /// </summary>
+    public static class TransportSecurity
+    {
+        private static int _applied;
+
+        public static void Ensure()
+        {
+            if (Interlocked.Exchange(ref _applied, 1) != 0) return;
+
+            // Win7 SP1's Schannel defaults to TLS 1.0, which every current CDN rejects. .NET Framework
+            // reads ServicePointManager.SecurityProtocol statically, so setting it once here covers every
+            // request either program makes. Tls13 is not attempted because the enum value does not exist
+            // on .NET Framework 4.8 at all.
+            try
+            {
+                ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12 | SecurityProtocolType.Tls11;
+            }
+            catch (NotSupportedException)
+            {
+                ServicePointManager.SecurityProtocol |= (SecurityProtocolType)2048;   // Tls12 on older enums
+            }
+        }
+    }
+
     /// <summary>
     /// One opened HTTP response. The body is a live stream: the caller reads (and hashes) it, and
     /// disposes it. Nothing here buffers a 163 MB tree.
@@ -59,23 +106,10 @@ namespace Renegades.Patching
         /// <summary>Read timeout for one chunk, not for the whole file - a 163 MB tree is allowed to take minutes.</summary>
         public static readonly TimeSpan ChunkTimeout = TimeSpan.FromSeconds(60);
 
-        static HttpTransport()
-        {
-            // Win7 SP1's Schannel defaults to TLS 1.0, which every current CDN rejects. .NET Framework
-            // reads this static, so setting it once here covers every request the launcher makes.
-            // Tls13 is wrapped in a guard because the enum value does not exist on .NET Framework 4.8.
-            try
-            {
-                ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12 | SecurityProtocolType.Tls11;
-            }
-            catch (NotSupportedException)
-            {
-                ServicePointManager.SecurityProtocol |= (SecurityProtocolType)2048;   // Tls12 on older enums
-            }
-        }
-
         public HttpTransport()
         {
+            TransportSecurity.Ensure();
+
             // No overall Timeout on purpose: HttpClient's Timeout covers the whole response INCLUDING
             // the body stream, so a default 100 s timeout kills a large download mid-transfer and looks
             // like a corrupt server. The per-chunk wait is enforced by the caller's CancellationToken.

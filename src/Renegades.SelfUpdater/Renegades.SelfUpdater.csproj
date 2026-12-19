@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The program whose only job is to replace the other programs. net48, like the launcher: same
+    Windows 7 SP1 floor, and it must run on an install that has nothing newer.
+
+    Zero PackageReferences, deliberately. A dependency this exe loads is a file it locks, and the
+    files it locks are the files it is trying to overwrite - so the updater's dependency lives at the
+    install root (see PackageLayout.UpdaterRootDlls) and is only ever Renegades.Update, which pulls
+    in nothing itself.
+
+    OutputType Exe, i.e. a console program, not a window. That is not a simplification of the design,
+    it is what makes the swap verifiable: it can be run by hand against a real install, and its plan
+    can be read in a support thread, which is the same reason patchtool verify-install exists. When
+    the launcher starts it, it starts it with CreateNoWindow and shows progress in its own console.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <AssemblyName>RenegadesSelfUpdater</AssemblyName>
+    <RootNamespace>Renegades.SelfUpdater</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <Deterministic>true</Deterministic>
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+
+  <!--
+    Deliberately NOT redirected into the solution's bin\<Config>\ the way Renegades.Launcher is. That
+    folder is shared, and the launcher's MoveDependenciesIntoRgdlls target moves every *.dll it finds
+    there into RGDLLS\ - which would sweep up this project's Renegades.Update.dll and put it back in
+    the folder the updater must not lock. Keeping this build output to itself keeps that target from
+    reaching it. tools/Renegades.ReleaseTool assembles the shipped folder from both outputs, and
+    refuses the combination if the two copies of Renegades.Update.dll they contribute ever differ.
+  -->
+
+  <ItemGroup>
+    <ProjectReference Include="../Renegades.Update/Renegades.Update.csproj" />
+  </ItemGroup>
+
+</Project>

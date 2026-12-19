@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -11,6 +12,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Renegades.Patching;
+using Renegades.Update;
 
 namespace Renegades.Launcher
 {
@@ -124,6 +126,15 @@ namespace Renegades.Launcher
             Font = new Font("Consolas", 9.75f),
         };
 
+        // Which launcher this actually is, read off the file on disk rather than from a compiled-in
+        // constant or from launcher-state.json. A constant cannot be trusted after a half-finished
+        // self-update, and a state file records an intention rather than a fact; the exe sitting in this
+        // folder is the fact. It is also the only number a support thread can act on when a player says
+        // "I have the latest one", and it is the number the update check compares against later.
+        // Read once: the file cannot change underneath a running process except by the updater, and the
+        // updater ends this process before it does.
+        private readonly VersionRead _selfVersion = InstalledVersion.ReadSelf();
+
         private readonly PictureBox _closeButton;
         private readonly PictureBox _minimizeButton;
 
@@ -136,6 +147,15 @@ namespace Renegades.Launcher
         // same finding - there is nothing left to fetch - and differ only in whether this folder has a
         // client to launch, so they belong in one decision that cannot drift out of step with itself.
         private Offer _offer = Offer.Update;
+        // The launcher-update question is asked once per window. A player who says "no" and then meets the
+        // same dialog again because something else re-ran the boot checks has been asked twice for the same
+        // decision, which is how people start clicking Yes without reading.
+        private bool _launcherUpdateAsked;
+        // Set on the way out of a handoff, when the updater is already running and waiting for this window to
+        // let go of the folder. Nothing here may cancel that close: a player who answered Yes to the handoff and
+        // then met a second question about a half-finished patch would most likely answer it the way the first
+        // one did not mean, and the update would fail against a folder still in use.
+        private bool _handingOff;
 
         private enum Offer { Update, Play, NotAvailable }
         private long _planBytes, _doneBytes;
@@ -565,6 +585,14 @@ namespace Renegades.Launcher
             // be current, and whether it is playable is the player's call, not something a dead bucket
             // gets to decide.
             CheckWhetherCurrent();
+
+            // The other question asked at boot: is this launcher itself the newest one? Asked of the
+            // updater rather than of GitHub, so the rules about what "newer" means live in one program
+            // (see the self-update guide §13 step 5). It goes off on its own rather than after the feed
+            // answer because it is a separate question with a separate answer, and a player kept waiting
+            // behind a slow feed before being offered a launcher update is a player who assumes the
+            // launcher is fine.
+            CheckForLauncherUpdate();
         }
 
         private async void CheckWhetherCurrent()
@@ -729,8 +757,239 @@ namespace Renegades.Launcher
             LocalState st = LocalState.Load(PatchApplier.StatePath(_gameRoot));
             string installed = st.Files.Count == 1 ? "1 file" : st.Files.Count + " files";
             Log("this install:   " + (st.AppliedBuild < 0 ? "no patch recorded yet" : "patch " + st.AppliedBuild)
-                + "   ·   " + installed + " installed by this launcher", null);
+                + "   ·   " + installed + " installed by this launcher"
+                + "   ·   launcher " + _selfVersion.Describe(), null);
         }
+
+        // -------------------------------------------------------------------- the launcher's own update
+
+        /// <summary>
+        /// The updater's answer, kept as what it is: an exit code plus the sentences it printed. Nothing here
+        /// decides anything by reading a sentence — the code decides, and the text is only ever shown.
+        /// </summary>
+        private sealed class UpdaterAnswer
+        {
+            // Starts as "there was no answer", not 0. The updater's 0 means "nothing to do", so an answer
+            // that was never filled in would read as an all-clear - the one mistake this corner of the window
+            // could make quietly.
+            public int Code { get; set; } = UpdaterExit.NoAnswer;
+            public List<string> Lines { get; } = new List<string>();
+        }
+
+        /// <summary>
+        /// The outer guard on the ask. The updater's own web timeout is shorter than this, so arriving here
+        /// means the process itself wedged — and a launcher that never finishes asking is a launcher that
+        /// never offers to play.
+        /// </summary>
+        private const int UpdaterAskTimeoutMs = 60_000;
+
+        /// <summary>
+        /// Ask whether a newer launcher has been published, and offer to hand off if it has.
+        ///
+        /// The launcher does not ask GitHub itself and does not know how to install a release. It runs the
+        /// updater's <c>--check-remote</c> and branches on the exit code, because the updater owns the check,
+        /// the download and the install: a launcher carrying its own second copy of the version rules is a
+        /// launcher that will one day offer something the updater then refuses.
+        ///
+        /// Silence is the default, as it is everywhere else on this window. Up to date, nothing published yet,
+        /// or no updater in this folder at all, and the log stays as it was.
+        /// </summary>
+        private async void CheckForLauncherUpdate()
+        {
+            if (_launcherUpdateAsked) return;
+            _launcherUpdateAsked = true;
+
+            string updater = Path.Combine(_gameRoot, PackageLayout.UpdaterExe);
+            if (!File.Exists(updater))
+            {
+                // Quiet on purpose. Until the updater reaches existing installs through the patch feed, not
+                // having one is the ordinary state of a player's folder rather than a fault in it, and a
+                // warning at every launch would train players to skim past warnings.
+                return;
+            }
+
+            try
+            {
+                UpdaterAnswer answer = await AskUpdaterAsync(updater);
+
+                if (answer.Code == UpdaterExit.UpdateAvailable)
+                {
+                    OfferLauncherUpdate(updater, answer);
+                    return;
+                }
+
+                if (answer.Code != 0)
+                {
+                    // 1 it could not tell, 2 an updater too old to understand the question, -1 we had to stop
+                    // it, anything else it died on its own. Its own sentences are the useful part of this, so
+                    // they are quoted rather than summarised away.
+                    LogWarn("could not check for a newer launcher. Nothing was changed, and this launcher goes "
+                            + "on answering for the game as usual.");
+                    foreach (string line in answer.Lines) LogWarn("  updater: " + line);
+                }
+            }
+            catch (Exception ex)
+            {
+                // async void, so anything that escapes here is an unhandled exception and a dead launcher.
+                // A self-update question that cannot be asked is never worth that.
+                LogWarn("this launcher could not ask whether a newer one exists (" + ex.Message + ").");
+            }
+        }
+
+        /// <summary>
+        /// Run the updater hidden and collect what it said. The two pipes are read to the end rather than the
+        /// process being waited on, because a process that has closed both pipes has exited, and reading them
+        /// at the same time is what stops a chatty stderr from deadlocking the wait.
+        /// </summary>
+        private async Task<UpdaterAnswer> AskUpdaterAsync(string updater)
+        {
+            var answer = new UpdaterAnswer();
+
+            var psi = new ProcessStartInfo(updater, "--check-remote" + InstallArg())
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+
+            Process? p = Process.Start(psi);
+            if (p is null)
+            {
+                answer.Code = UpdaterExit.NoAnswer;
+                return answer;
+            }
+
+            using (p)
+            {
+                Task<string> outp = p.StandardOutput.ReadToEndAsync();
+                Task<string> errs = p.StandardError.ReadToEndAsync();
+                Task both = Task.WhenAll(outp, errs);
+
+                if (await Task.WhenAny(both, Task.Delay(UpdaterAskTimeoutMs)) != both)
+                {
+                    try { p.Kill(); } catch (Exception) { }
+                    answer.Code = UpdaterExit.NoAnswer;
+                    answer.Lines.Add("it did not answer within " + (UpdaterAskTimeoutMs / 1000) + " seconds and was stopped.");
+                }
+                else
+                {
+                    try { await both; } catch (Exception) { }
+                    // Both pipes reached their end, which means the updater is finished or within a moment of
+                    // it. The short wait covers the process that closes its handles and then keeps going; if it
+                    // does, the answer is "we could not ask", not a launcher stuck on a dead question.
+                    if (!p.WaitForExit(5000))
+                    {
+                        try { p.Kill(); } catch (Exception) { }
+                        answer.Code = UpdaterExit.NoAnswer;
+                        answer.Lines.Add("it stopped talking without finishing, and was stopped.");
+                    }
+                    else answer.Code = p.ExitCode;
+                }
+
+                answer.Lines.AddRange(LinesOf(outp));
+                answer.Lines.AddRange(LinesOf(errs));
+            }
+
+            return answer;
+        }
+
+        private static IEnumerable<string> LinesOf(Task<string> t)
+        {
+            if (t.Status != TaskStatus.RanToCompletion || t.Result is null) yield break;
+            foreach (string line in t.Result.Split('\n'))
+            {
+                string trimmed = line.TrimEnd('\r');
+                if (trimmed.Length > 0) yield return trimmed;
+            }
+        }
+
+        private void OfferLauncherUpdate(string updater, UpdaterAnswer answer)
+        {
+            if (_busy)
+            {
+                // A patch is being applied in this folder right now. The updater would wait for the install
+                // lock, never get it, and leave the player reading about a folder in use for no reason, so the
+                // offer waits too.
+                LogWarn("a newer launcher has been published, but this folder is patching right now, so the "
+                        + "offer is left for the next start.");
+                return;
+            }
+
+            // The updater's own lines carry the two versions, which is what makes the decision informed:
+            // "installed: 1.0.0" beside "newest release: 1.0.1 (tag v1.0.1)" says more than any sentence this
+            // window could write about a check it did not perform.
+            foreach (string line in answer.Lines) Log(line, null);
+
+            DialogResult choice = MessageBox.Show(this,
+                "A newer launcher has been published.\n\n"
+                + "Yes closes this window and lets " + PackageLayout.UpdaterExe + " replace the launcher's own "
+                + "files, then starts the new launcher for you. Your game files, your profiles and your settings "
+                + "are not part of that, and the game is not started.\n\n"
+                + "No changes nothing, and you can play on the launcher you already have.",
+                "Renegades", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button1);
+
+            if (choice != DialogResult.Yes)
+            {
+                Log("staying on launcher " + _selfVersion.Describe() + ". Nothing was downloaded or changed.", null);
+                return;
+            }
+
+            HandOff(updater);
+        }
+
+        /// <summary>
+        /// Start the updater in front of the player and get out of the way.
+        ///
+        /// Closing rather than waiting is the whole point of the handoff: the files being replaced are the ones
+        /// this process has loaded, and this window holding them open is the one thing standing between the
+        /// updater and a clean swap. The updater waits a few seconds for the install lock exactly so that a
+        /// launcher closing here does not look like a competing program.
+        /// </summary>
+        private void HandOff(string updater)
+        {
+            SetStatus("handing off to " + PackageLayout.UpdaterExe);
+            Log("starting " + PackageLayout.UpdaterExe + " to fetch and install the new launcher. This window "
+                + "closes now; the updater's own console window shows the download and the swap.", null);
+
+            try
+            {
+                var psi = new ProcessStartInfo(updater, "--update" + InstallArg())
+                {
+                    UseShellExecute = false,
+                    // Left visible deliberately: the updater prints the plan, the progress and the verification,
+                    // and a hidden updater is a window that disappeared with nothing said about why.
+                    CreateNoWindow = false,
+                };
+                Process.Start(psi);
+            }
+            catch (Exception ex)
+            {
+                LogError("could not start " + PackageLayout.UpdaterExe + ": " + ex.Message);
+                SetStatus("the updater did not start");
+                return;
+            }
+
+            // Started first, then closed: the updater begins waiting for the install lock the moment it is
+            // launched, so the gap this window spends holding it is a few seconds of its patience rather than
+            // a few seconds of the player watching nothing happen.
+            _handingOff = true;
+            Close();
+
+            if (Visible)
+            {
+                // Something refused to close this window, and the updater is already counting down its short
+                // patience for the lock. Saying so here is the difference between a player who closes the window
+                // themselves and one who reads "another program is patching this folder" with no idea why.
+                _handingOff = false;
+                LogError(PackageLayout.UpdaterExe + " is running, but this window did not close, so it cannot "
+                        + "take over the folder. Close this window by hand and the updater will finish the job.");
+                SetStatus("this window has to close for the update to run");
+            }
+        }
+
+        /// <summary>The folder this launcher sits in, as the updater wants it.</summary>
+        private string InstallArg() => " --install \"" + _gameRoot + "\"";
 
         // ------------------------------------------------------------------------------ update / verify
 
@@ -999,8 +1258,11 @@ namespace Renegades.Launcher
         {
             // A patch that has not finished is not a reason to trap the player here: the engine keeps the
             // half-fetched bytes in .part files and does not move the patch number, so closing and coming
-            // back is a resume, not a repair job.
-            if (_busy && MessageBox.Show(this,
+            // back is a resume, not a repair job. A modal dialog pumps messages while it is open, so a patch can
+            // start under the handoff prompt; the handoff's own Yes already answered "close this window", and a
+            // second question here would be answered without being read, stranding an update against a folder
+            // this process still has locked.
+            if (_busy && !_handingOff && MessageBox.Show(this,
                     "A patch is still downloading. Closing now keeps what has already arrived and this install "
                     + "stays on its current patch; opening the launcher again picks up where it stopped.\n\nClose anyway?",
                     "Renegades", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)

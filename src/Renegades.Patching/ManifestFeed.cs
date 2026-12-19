@@ -7,6 +7,8 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
+using Renegades.Update;
+
 namespace Renegades.Patching
 {
     public sealed class FeedResult

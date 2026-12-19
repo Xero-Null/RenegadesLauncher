@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The packaging step of a release, as a program rather than a handful of shell lines, because the
+    updater has to be able to open what this produces. So this project references Renegades.Update -
+    the same library the updater itself uses - and runs the updater's own package check on the zip it
+    just wrote. A package this tool produces and the updater refuses is a bug in this tool, found here
+    instead of on a player's machine.
+
+    net8.0, not net48: this runs on the build machine, never in a player's folder. Nothing about it
+    has to survive on Windows 7, and it is not part of the shipped folder.
+
+    It is deliberately NOT part of the shipped layout check by accident: it builds to its own bin
+    folder under tools\ and never appears in a package.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>Renegades.ReleaseTool</AssemblyName>
+    <RootNamespace>Renegades.ReleaseTool</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Renegades.Update/Renegades.Update.csproj" />
+  </ItemGroup>
+
+</Project>
