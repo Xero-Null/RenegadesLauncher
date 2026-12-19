@@ -12,7 +12,16 @@ after its own hash, and publishing a patch is a commit plus one command.**
 This program is simply a patching utility. It is designed for the SWGEmu community to use for the
 SWGEmu Renegades server. It is not affiliated with LucasArts or anyone else.
 
-## Requirements: you must already own and install the game
+## Requirements: .NET Framework 4.8, and a game you must already own and install
+
+What you need, in the order you need it:
+
+1. **[.NET Framework 4.8](https://dotnet.microsoft.com/en-us/download/dotnet-framework/net48)** — the
+   runtime the launcher is built on and the only one it needs. Windows 10 and 11 already carry it;
+   Windows 7 SP1 does not, and a machine without it cannot start the launcher at all, so install this
+   first if you are on an older Windows.
+2. **A legal copy of the game, installed** — you supply the game; the launcher never provides,
+   downloads, or distributes any part of it.
 
 **This launcher does nothing on its own.** It is a patch layer only. To use it you are required to
 have a **legal copy of the game installed** — you supply the game, the launcher never provides,
@@ -90,11 +99,19 @@ shipped shape:
 
 ```
 RenegadesLauncher.exe
-RenegadesLauncher.exe.config     must stay beside the exe: binding redirects live here
+RenegadesLauncher.exe.config     must stay beside the exe: binding redirects and the
+                                 loadFromRemoteSources switch live here
 RGDLLS/                          all dependency dlls, loaded via an AssemblyResolve hook
 ```
 
 Put that folder **inside the game folder** — the launcher patches the folder its own `.exe` sits in.
+
+A release zip that a player downloads and unzips by hand arrives with Windows' "this came from another
+computer" mark on every file inside it, and .NET will not `LoadFrom` a marked dll: without
+`loadFromRemoteSources` in that `.config`, the launcher dies before its window opens, with
+`FileLoadException 0x80131515`. A player already stuck on a marked folder clears the mark by
+right-clicking the zip, choosing Properties, ticking **Unblock**, and extracting again (or by extracting
+over a copy that is already on their own disk).
 
 Anything that touches patch data — `keygen`, `import-cfg`, `scan`, `validate`, `render-cfg`,
 `verify-install`, `publish` — is run from `../RenegadesPatcher`, where the content and the signing
