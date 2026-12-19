@@ -1,0 +1,85 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The program players run: RenegadesLauncher.exe, dropped into the game folder, patching that folder.
+
+    net48 and nothing newer, deliberately. The install base is Windows 7 SP1, and .NET Framework 4.8 is
+    the only .NET guaranteed to be there without an installer of its own. That is also why there is no
+    PublishSingleFile / RuntimeIdentifier block here the way the net8 patcher tool has one: a single-file
+    bundle needs a runtime it can extract, and on Win7 the honest deliverable is a folder of dlls plus the
+    exe. `dotnet publish` writes that folder into bin/<Config>/.
+
+    Everything that decides what to download lives in Renegades.Patching, which the patcher tool builds
+    against too. This project holds a window and nothing else, so the rules have one home.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <UseWindowsForms>true</UseWindowsForms>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <AssemblyName>RenegadesLauncher</AssemblyName>
+    <RootNamespace>Renegades.Launcher</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- The application's icon: the logo from RenegadesLauncher\logo\Renegades.png, generated as a
+         multi-size .ico (16-256) in assets\ so the exe wears the same artwork the window does.
+         Regenerate the .ico from the PNG whenever the logo changes. -->
+    <ApplicationIcon>assets\Renegades.ico</ApplicationIcon>
+    <!-- AnyCPU, not x86: the launcher is a separate process from the 32-bit game client and has no
+         native dependency, so there is nothing to match. Pinning x86 would only make the build need a
+         32-bit configuration nobody asked for. -->
+    <Deterministic>true</Deterministic>
+    <!-- Symbols go INSIDE the exe and the dll. A plain build would drop a .pdb next to every assembly,
+         and the deliverable here is a folder a player copies whole: a stack trace still needs its line
+         numbers, but a RenegadesLauncher.pdb in a game folder is clutter that explains nothing. -->
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <!-- Same one-folder rule as the patcher tool: every built program lands in RenegadesLauncher\bin\<Config>\. -->
+    <BaseOutputRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '..', '..', 'bin'))</BaseOutputRoot>
+    <OutputPath>$(BaseOutputRoot)$(Configuration)\</OutputPath>
+    <PublishDir>$(BaseOutputRoot)$(Configuration)\</PublishDir>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Renegades.Patching/Renegades.Patching.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Pinned inside the exe: see Feed.PublicKey(). This is the only key file that ships. -->
+    <EmbeddedResource Include="keys/manifest.public.json" />
+    <!--
+      The window's skin. The window is a fixed 900x500 canvas and the picture is scaled onto it at its
+      own proportions, centered, so it is never stretched out of shape and never cropped - the art in
+      this file is 900x500 to begin with, so it lands 1:1. A file named launcher_background.png
+      (or background.png) next to the exe wins over the embedded one, so the picture can be swapped
+      without rebuilding. The close/minimize glyphs are the same red squares the SWGEmu launcher uses.
+    -->
+    <EmbeddedResource Include="assets/launcher_background_default.png" />
+    <EmbeddedResource Include="assets/button_close.png" />
+    <EmbeddedResource Include="assets/button_minimize.png" />
+    <!-- The window's icon too: the same .ico as ApplicationIcon above, embedded so LauncherForm can
+         wear it on the taskbar and Alt-Tab without depending on a file next to the exe. -->
+    <EmbeddedResource Include="assets/Renegades.ico" />
+  </ItemGroup>
+
+  <!--
+    The deliverable layout, so a player's game folder stays tidy: RenegadesLauncher.exe and
+    RenegadesLauncher.exe.config at the root, every dependency dll in RGDLLS\ beside them. The config
+    cannot move - the .NET Framework configuration loader only looks beside the executable - and the
+    dlls can, because Program.cs's assembly resolver reads RGDLLS\ (see DependencyFolder there).
+    Runs after both build and publish so bin\Debug and bin\Release come out in the same shape; the
+    second pass finds nothing left to move because the publish copy re-populates the root first.
+  -->
+  <Target Name="MoveDependenciesIntoRgdlls" AfterTargets="Build;Publish">
+    <ItemGroup>
+      <_RgdllsDependency Include="$(OutDir)*.dll" />
+    </ItemGroup>
+    <MakeDir Directories="$(OutDir)RGDLLS" Condition="'@(_RgdllsDependency)' != ''" />
+    <Move SourceFiles="@(_RgdllsDependency)" DestinationFolder="$(OutDir)RGDLLS" Condition="'@(_RgdllsDependency)' != ''" />
+  </Target>
+
+</Project>

@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+
+  <assemblyIdentity version="1.0.0.0" name="RenegadesLauncher.app" type="win32" />
+
+  <!--
+    asInvoker, on purpose. Patching and self-update are designed to run unelevated, and the fix for a
+    game folder that an ordinary account cannot write to is to move the game (C:\Games\SWGEmuRenegades),
+    not to run the launcher as Administrator. The launcher this replaces downloaded an unsigned exe and
+    wrote it over itself as admin; nothing here may need elevation. InstallGuard.IsWritable is what turns
+    a Program Files install into that advice in plain words instead of a sharing violation halfway
+    through a download.
+  -->
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
+    <security>
+      <requestedPrivileges>
+        <requestedExecutionLevel level="asInvoker" uiAccess="false" />
+      </requestedPrivileges>
+    </security>
+  </trustInfo>
+
+  <!--
+    Windows 7 is listed first because it is the floor. Declaring the OS rather than leaving the list
+    empty means the loader does not apply the Vista-era compatibility shims, and it is also the record of
+    what this exe is expected to run on.
+  -->
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application>
+      <supportedOS Id="{35138b9a-5d96-4fbd-8e2d-a2440225f93a}" />
+      <supportedOS Id="{4a2f28e1-53b1-45c5-b787-84afdc0e7f1e}" />
+      <supportedOS Id="{1f676c76-80e1-4239-95bb-83d0f6d0da78}" />
+      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}" />
+    </application>
+  </compatibility>
+
+  <!--
+    System DPI awareness. The window is built in code and scales its own sizes (LauncherForm), and the
+    patcher tool's window went through the same lesson on a 144-DPI screen: unscaled boxes plus a
+    point-sized font is clipped text. System awareness is chosen over PerMonitorV2 because .NET Framework
+    4.8 WinForms needs a runtime config switch for per-monitor rescaling, and a launcher lives on one
+    monitor for as long as it is open.
+  -->
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true</dpiAware>
+      <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">system</dpiAwareness>
+    </windowsSettings>
+  </application>
+
+  <dependency>
+    <dependentAssembly>
+      <assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls"
+                        version="6.0.0.0" processorArchitecture="*"
+                        publicKeyToken="6595b64144ccf1df" language="*" />
+    </dependentAssembly>
+  </dependency>
+
+</assembly>

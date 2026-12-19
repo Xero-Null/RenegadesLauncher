@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The patch engine. Deliberately has NO reference to WinForms or any UI type, so it can be
+    exercised by unit tests and by the patch tool without a display.
+    Multi-targeted: net48 is what ships to players (Win7 SP1 floor), netstandard2.0 lets the
+    net8.0 patch tool and tests consume the same source.
+  -->
+  <PropertyGroup>
+    <TargetFrameworks>netstandard2.0;net48</TargetFrameworks>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <AssemblyName>Renegades.Patching</AssemblyName>
+    <RootNamespace>Renegades.Patching</RootNamespace>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <!-- Embedded so that the folder the launcher ships (bin\<Config>\) holds no Renegades.Patching.pdb:
+         this dll is copied into a player's game folder as part of that deliverable. -->
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Text.Json" Version="8.0.5" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
+    <!--
+      HttpClient lives in its own assembly on .NET Framework, and it is NOT referenced implicitly by
+      an SDK-style library. netstandard2.0 has it in the surface; net48 needs the line. Without it the
+      net48 target - the one that ships to players - does not compile, while the netstandard2.0 target
+      the tests use does, which is the worst possible way to find that out.
+    -->
+    <Reference Include="System.Net.Http" />
+  </ItemGroup>
+
+</Project>

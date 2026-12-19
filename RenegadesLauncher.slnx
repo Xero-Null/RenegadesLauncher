@@ -1,0 +1,16 @@
+<Solution>
+  <!--
+    The client patcher: what players run. It downloads patch data and keeps the install current.
+    The program that CREATES that patch data is the sibling folder ../RenegadesPatcher (its own
+    RenegadesPatcher.slnx). The patch FORMAT lives in src/Renegades.Patching below, and the patcher
+    tool builds against that same library, so there is one definition of a manifest - not two that
+    can drift apart. Keep the two folders as siblings when copying either to another machine.
+  -->
+  <Folder Name="/src/">
+    <Project Path="src/Renegades.Patching/Renegades.Patching.csproj" />
+    <Project Path="src/Renegades.Launcher/Renegades.Launcher.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Renegades.Patching.Tests/Renegades.Patching.Tests.csproj" />
+  </Folder>
+</Solution>

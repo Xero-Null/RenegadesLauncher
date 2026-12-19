@@ -1,0 +1,11 @@
+# Build output
+bin/
+obj/
+.vs/
+
+# The public signing key IS committed, under src/Renegades.Launcher/keys/, because the launcher
+# embeds it: if it were read from a file in the game folder, anyone who can write that folder could
+# swap the key and the manifest together. The PRIVATE half belongs to the other program, in
+# ../RenegadesPatcher/keys/, and that folder's .gitignore keeps it out of git; this line is the
+# belt-and-braces half of the deal, in case a key is ever generated in the wrong place.
+*.private.json
