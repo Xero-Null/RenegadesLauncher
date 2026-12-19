@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using Xunit;
 
 namespace Renegades.Update.Tests
@@ -23,6 +24,26 @@ namespace Renegades.Update.Tests
             return path;
         }
 
+        /// <summary>
+        /// The version the shared stamp declares, read out of Directory.Build.props. Found by walking up
+        /// from wherever this test assembly happens to be rather than trusting the current folder - the
+        /// same rule the release tool follows, because a test host is free to start somewhere else.
+        /// </summary>
+        private static string DeclaredVersion()
+        {
+            string? dir = Path.GetDirectoryName(typeof(InstalledVersionTests).Assembly.Location);
+            while (dir != null && !File.Exists(Path.Combine(dir, "Directory.Build.props")))
+                dir = Path.GetDirectoryName(dir);
+
+            Assert.True(dir != null, "no Directory.Build.props above the test assembly, so there is no "
+                                  + "declared version to compare a stamped file against.");
+
+            string props = Path.Combine(dir!, "Directory.Build.props");
+            Match m = Regex.Match(File.ReadAllText(props), "<Version>([^<]*)</Version>");
+            Assert.True(m.Success, "Directory.Build.props has no <Version> in it: " + props);
+            return m.Groups[1].Value.Trim();
+        }
+
         public void Dispose()
         {
             try { Directory.Delete(_scratch, true); } catch (IOException) { }
@@ -36,11 +57,14 @@ namespace Renegades.Update.Tests
 
             VersionRead r = InstalledVersion.Read(dll);
 
-            // Directory.Build.props sets Version=1.0.0 for every project in the solution, so a refusal
-            // here means the shared stamp did not reach this assembly and the launcher would report a
-            // version nobody can compare.
+            // The number compared against is the one the shared stamp declares, read back out of
+            // Directory.Build.props rather than written into this file. What this test is for is the stamp
+            // ARRIVING intact - not any particular value - and release.ps1 rewrites that value on every
+            // release, so an assertion pinned to last release's number turns the whole suite red for
+            // nothing but the bump. A mismatch still means exactly what it always meant: the shared stamp
+            // did not reach this assembly, and the launcher would report a version nobody can compare.
             Assert.True(r.IsKnown, r.Describe());
-            Assert.Equal("1.0.0", r.Version!.ToString());
+            Assert.Equal(DeclaredVersion(), r.Version!.ToString());
         }
 
         [Fact]
