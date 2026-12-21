@@ -14,3 +14,8 @@ dist/
 # ../RenegadesPatcher/keys/, and that folder's .gitignore keeps it out of git; this line is the
 # belt-and-braces half of the deal, in case a key is ever generated in the wrong place.
 *.private.json
+
+# The release runbook: the exact process for making a version for GitHub. Working notes for the
+# person making releases - how the machine is set up, what is signed in, where the temp notes file
+# lives - not documentation the repository itself ships.
+docs/release-process.md
