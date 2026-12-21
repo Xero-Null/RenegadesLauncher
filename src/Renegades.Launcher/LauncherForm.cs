@@ -1179,8 +1179,7 @@ namespace Renegades.Launcher
                 return;
             }
 
-            string? playing = InstallGuard.RunningGameProcess();
-            if (playing != null) { LogWarn(playing + " is already running."); return; }
+            Log("Attempting to start " + GameExeName + " - This process sometimes takes a few seconds...", null);
 
             try
             {
